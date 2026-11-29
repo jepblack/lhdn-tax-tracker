@@ -716,6 +716,12 @@ export function AnnualDocManualEntry({
             ? lang === "bm"
               ? "Menyimpan..."
               : "Applying..."
+            : Boolean(init) &&
+              (doc.extractionStatus === "extracted" ||
+                doc.extractionStatus === "manual")
+            ? lang === "bm"
+              ? `Kemas Kini & Guna ke TT ${targetYear}`
+              : `Update & Apply to YA ${targetYear}`
             : lang === "bm"
             ? `Simpan & Guna ke TT ${targetYear}`
             : `Save & Apply to YA ${targetYear}`}
