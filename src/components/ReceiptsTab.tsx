@@ -1429,11 +1429,30 @@ export function ReceiptsTab({
                                     Manual
                                   </span>
                                 )}
-                                {isExtracted && (
-                                  <span className="shrink-0 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                                    {lang === "bm" ? "Diekstrak ✓" : "Extracted ✓"}
-                                  </span>
-                                )}
+                                {isExtracted && (() => {
+                                  const ex = doc.extraction;
+                                  const hasAny = Boolean(
+                                    ex &&
+                                      (ex.annualIncome > 0 ||
+                                        ex.pcbPaid > 0 ||
+                                        ex.zakatPaid > 0 ||
+                                        ex.epfEmployee > 0 ||
+                                        ex.socsoEisEmployee > 0 ||
+                                        ex.lifeInsuranceAmount > 0 ||
+                                        ex.medicalInsuranceAmount > 0 ||
+                                        ex.housingLoanInterest > 0 ||
+                                        (ex.extraReliefs && ex.extraReliefs.length > 0))
+                                  );
+                                  return hasAny ? (
+                                    <span className="shrink-0 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                      {lang === "bm" ? "Diekstrak ✓" : "Extracted ✓"}
+                                    </span>
+                                  ) : (
+                                    <span className="shrink-0 rounded-full bg-slate-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                                      {lang === "bm" ? "Diarkib" : "Archived"}
+                                    </span>
+                                  );
+                                })()}
                               </div>
                               {isFailed && doc.extractionNote && (
                                 <p className="line-clamp-1 text-[10px] text-amber-800">
