@@ -108,6 +108,7 @@ export function calculateTaxSummary(
   formBeBaseline?: {
     declaredTotalReliefs?: number;
     declaredByCategory?: Record<string, number>;
+    statusReliefs?: Partial<TaxProfile["statusReliefs"]>;
   } | null
 ): TaxCalculationResult {
   const hasBaselineCategories = Boolean(
@@ -214,7 +215,22 @@ export function calculateTaxSummary(
     };
   });
 
-  const statusReliefTotal = calculateStatusReliefsTotal(profile);
+  const statusReliefTotal = formBeBaseline?.statusReliefs
+    ? calculateStatusReliefsTotal({
+        ...profile,
+        statusReliefs: {
+          individual: true,
+          disabledIndividual: Boolean(formBeBaseline.statusReliefs.disabledIndividual),
+          spouse: Boolean(formBeBaseline.statusReliefs.spouse),
+          disabledSpouse: Boolean(formBeBaseline.statusReliefs.disabledSpouse),
+          childrenUnder18: formBeBaseline.statusReliefs.childrenUnder18 ?? 0,
+          childrenHigherEd: formBeBaseline.statusReliefs.childrenHigherEd ?? 0,
+          disabledChildren: formBeBaseline.statusReliefs.disabledChildren ?? 0,
+          disabledChildrenHigherEd:
+            formBeBaseline.statusReliefs.disabledChildrenHigherEd ?? 0,
+        },
+      })
+    : calculateStatusReliefsTotal(profile);
   const expenseReliefSpent = round2(
     categorySummaries.reduce((acc, c) => acc + c.spent, 0)
   );

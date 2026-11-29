@@ -14,7 +14,11 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { calculateProgressiveTax, formatRM } from "@/lib/calculator";
+import {
+  calculateProgressiveTax,
+  calculateStatusReliefsTotal,
+  formatRM,
+} from "@/lib/calculator";
 import { computeFormBeReconciliation } from "@/lib/form-be-reconciliation";
 import { useLanguage } from "@/lib/language-context";
 import { getReliefCategories, getStatusReliefAmounts } from "@/lib/lhdn-rules";
@@ -859,6 +863,56 @@ export function FilingToolsSheet({
                             </div>
                           </div>
                         )}
+
+                      {formBeBaseline.statusReliefs && (() => {
+                        const sr = formBeBaseline.statusReliefs;
+                        const beStatusTotal = calculateStatusReliefsTotal({
+                          ...profile,
+                          statusReliefs: {
+                            individual: true,
+                            disabledIndividual: Boolean(sr.disabledIndividual),
+                            spouse: Boolean(sr.spouse),
+                            disabledSpouse: Boolean(sr.disabledSpouse),
+                            childrenUnder18: sr.childrenUnder18 ?? 0,
+                            childrenHigherEd: sr.childrenHigherEd ?? 0,
+                            disabledChildren: sr.disabledChildren ?? 0,
+                            disabledChildrenHigherEd:
+                              sr.disabledChildrenHigherEd ?? 0,
+                          },
+                        });
+                        const profileStatusTotal =
+                          calculateStatusReliefsTotal(profile);
+                        const extraStatus =
+                          Math.round((profileStatusTotal - beStatusTotal) * 100) /
+                          100;
+                        if (extraStatus <= 0.01) return null;
+                        return (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="rounded bg-indigo-700 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                  FAM
+                                </span>
+                                <span className="truncate font-semibold text-slate-900">
+                                  {lang === "bm"
+                                    ? "Pelepasan Status & Keluarga"
+                                    : "Status & Family Reliefs"}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-[10px] text-slate-500">
+                                {lang === "bm" ? "Borang BE" : "Form BE"}:{" "}
+                                {formatRM(beStatusTotal, true)} •{" "}
+                                {lang === "bm" ? "Profil" : "Profile"}:{" "}
+                                {formatRM(profileStatusTotal, true)}
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                              +{formatRM(extraStatus, true)}{" "}
+                              {lang === "bm" ? "belum tuntut" : "unclaimed"}
+                            </span>
+                          </div>
+                        );
+                      })()}
 
                       {rows.map((r) => {
                         const isShort = r.status === "shortfall";
