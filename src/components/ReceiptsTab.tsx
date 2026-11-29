@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { parseAnnualDocFile } from "@/lib/annual-doc-parser";
 import { exportAuditPackZip } from "@/lib/audit-pack";
-import { formatRM } from "@/lib/calculator";
+import { calculateStatusReliefsTotal, formatRM } from "@/lib/calculator";
 import {
   computeFormBeReconciliation,
   getDeclaredZakatFromBaseline,
@@ -795,6 +795,59 @@ export function ReceiptsTab({
                   </div>
                 </div>
               )}
+
+              {formBeBaseline.statusReliefs && (() => {
+                const sr = formBeBaseline.statusReliefs;
+                const beStatusTotal = calculateStatusReliefsTotal({
+                  ...profile,
+                  statusReliefs: {
+                    individual: true,
+                    disabledIndividual: Boolean(sr.disabledIndividual),
+                    spouse: Boolean(sr.spouse),
+                    disabledSpouse: Boolean(sr.disabledSpouse),
+                    childrenUnder18: sr.childrenUnder18 ?? 0,
+                    childrenHigherEd: sr.childrenHigherEd ?? 0,
+                    disabledChildren: sr.disabledChildren ?? 0,
+                    disabledChildrenHigherEd: sr.disabledChildrenHigherEd ?? 0,
+                  },
+                });
+                const profileStatusTotal = calculateStatusReliefsTotal(profile);
+                const diffStatus =
+                  Math.round((profileStatusTotal - beStatusTotal) * 100) / 100;
+                if (Math.abs(diffStatus) <= 0.01) return null;
+                return (
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 shadow-2xs">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-indigo-700 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                          FAM
+                        </span>
+                        <span className="truncate font-semibold text-slate-900">
+                          {lang === "bm"
+                            ? "Pelepasan Status & Keluarga"
+                            : "Status & Family Reliefs"}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        e-BE: {formatRM(beStatusTotal, true)} •{" "}
+                        {lang === "bm" ? "Profil" : "Profile"}:{" "}
+                        {formatRM(profileStatusTotal, true)}
+                      </p>
+                    </div>
+                    {diffStatus > 0 ? (
+                      <span className="shrink-0 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        +{formatRM(diffStatus, true)}{" "}
+                        {lang === "bm" ? "belum tuntut" : "unclaimed"}
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        {lang === "bm" ? "Kurang" : "Short"}{" "}
+                        {formatRM(Math.abs(diffStatus), true)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
 
               {beAudit.rows.map((r) => {
                 const cat = categories.find((c) => c.id === r.catId);

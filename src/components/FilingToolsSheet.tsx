@@ -882,10 +882,10 @@ export function FilingToolsSheet({
                         });
                         const profileStatusTotal =
                           calculateStatusReliefsTotal(profile);
-                        const extraStatus =
+                        const diffStatus =
                           Math.round((profileStatusTotal - beStatusTotal) * 100) /
                           100;
-                        if (extraStatus <= 0.01) return null;
+                        if (Math.abs(diffStatus) <= 0.01) return null;
                         return (
                           <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
                             <div className="min-w-0">
@@ -906,10 +906,17 @@ export function FilingToolsSheet({
                                 {formatRM(profileStatusTotal, true)}
                               </p>
                             </div>
-                            <span className="shrink-0 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                              +{formatRM(extraStatus, true)}{" "}
-                              {lang === "bm" ? "belum tuntut" : "unclaimed"}
-                            </span>
+                            {diffStatus > 0 ? (
+                              <span className="shrink-0 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                +{formatRM(diffStatus, true)}{" "}
+                                {lang === "bm" ? "belum tuntut" : "unclaimed"}
+                              </span>
+                            ) : (
+                              <span className="shrink-0 rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                {lang === "bm" ? "Kurang" : "Short"}{" "}
+                                {formatRM(Math.abs(diffStatus), true)}
+                              </span>
+                            )}
                           </div>
                         );
                       })()}
