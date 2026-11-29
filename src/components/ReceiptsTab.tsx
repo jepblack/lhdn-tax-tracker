@@ -404,11 +404,7 @@ export function ReceiptsTab({
               (d.extractionStatus === "extracted" ||
                 d.extractionStatus === "manual")
           );
-        const shouldAddZakat =
-          doc.docType === "other_doc" &&
-          extraction.zakatPaid > 0 &&
-          profile.zakatPaid > 0 &&
-          extraction.zakatPaid < profile.zakatPaid;
+        const shouldAddZakat = false;
         setPendingExtraction({
           extraction: {
             ...extraction,
@@ -809,11 +805,7 @@ export function ReceiptsTab({
                             (d.extractionStatus === "extracted" ||
                               d.extractionStatus === "manual")
                         );
-                      const shouldAddZakat =
-                        slot.type === "other_doc" &&
-                        extraction.zakatPaid > 0 &&
-                        profile.zakatPaid > 0 &&
-                        extraction.zakatPaid < profile.zakatPaid;
+                      const shouldAddZakat = false;
                       setPendingExtraction({
                         extraction: {
                           ...extraction,
@@ -880,9 +872,7 @@ export function ReceiptsTab({
                         const shouldAddZakat =
                           slot.type === "other_doc" &&
                           extraction.zakatPaid > 0 &&
-                          (i > 0 ||
-                            (profile.zakatPaid > 0 &&
-                              extraction.zakatPaid < profile.zakatPaid));
+                          i > 0;
                         const extToApply = {
                           ...extraction,
                           ...(slot.type === "ea_form"
