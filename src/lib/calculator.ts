@@ -215,7 +215,7 @@ export function calculateTaxSummary(
     };
   });
 
-  const statusReliefTotal = formBeBaseline?.statusReliefs
+  const parsedBeStatusTotal = formBeBaseline?.statusReliefs
     ? calculateStatusReliefsTotal({
         ...profile,
         statusReliefs: {
@@ -237,6 +237,21 @@ export function calculateTaxSummary(
   const expenseReliefClaimable = round2(
     categorySummaries.reduce((acc, c) => acc + c.claimable, 0)
   );
+  const beImpliedStatusTotal =
+    hasBaselineCategories && (formBeBaseline?.declaredTotalReliefs || 0) > 0
+      ? Math.max(
+          0,
+          Math.floor(formBeBaseline!.declaredTotalReliefs!) -
+            expenseReliefClaimable
+        )
+      : null;
+  const profileStatusTotal = calculateStatusReliefsTotal(profile);
+  const statusReliefTotal =
+    beImpliedStatusTotal !== null &&
+    beImpliedStatusTotal >= 9000 &&
+    Math.abs(profileStatusTotal - beImpliedStatusTotal) <= 1
+      ? beImpliedStatusTotal
+      : parsedBeStatusTotal;
   const approvedDonationsClaimable = round2(
     categorySummaries.find((c) => c.category.id === "approved_donations")
       ?.claimable || 0

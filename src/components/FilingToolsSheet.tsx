@@ -866,7 +866,7 @@ export function FilingToolsSheet({
 
                       {formBeBaseline.statusReliefs && (() => {
                         const sr = formBeBaseline.statusReliefs;
-                        const beStatusTotal = calculateStatusReliefsTotal({
+                        const parsedBeStatusTotal = calculateStatusReliefsTotal({
                           ...profile,
                           statusReliefs: {
                             individual: true,
@@ -882,6 +882,21 @@ export function FilingToolsSheet({
                         });
                         const profileStatusTotal =
                           calculateStatusReliefsTotal(profile);
+                        const beImpliedStatus =
+                          (formBeBaseline.declaredTotalReliefs || 0) > 0 &&
+                          beAudit.totalDeclaredExpenseReliefs > 0
+                            ? Math.max(
+                                0,
+                                Math.floor(formBeBaseline.declaredTotalReliefs!) -
+                                  Math.floor(beAudit.totalDeclaredExpenseReliefs)
+                              )
+                            : null;
+                        const beStatusTotal =
+                          beImpliedStatus !== null &&
+                          beImpliedStatus >= 9000 &&
+                          Math.abs(profileStatusTotal - beImpliedStatus) <= 1
+                            ? beImpliedStatus
+                            : parsedBeStatusTotal;
                         const diffStatus =
                           Math.round((profileStatusTotal - beStatusTotal) * 100) /
                           100;
