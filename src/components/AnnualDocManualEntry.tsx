@@ -3,7 +3,45 @@
 import { useState } from "react";
 import { Check, ChevronDown, ChevronUp, Edit3, ExternalLink } from "lucide-react";
 import { SUPPORTED_TAX_YEARS } from "@/lib/lhdn-rules";
-import { AnnualDocExtraction, AnnualTaxDoc, TaxYear } from "@/lib/types";
+import {
+  AnnualDocExtraction,
+  AnnualDocType,
+  AnnualTaxDoc,
+  TaxYear,
+} from "@/lib/types";
+
+const DOC_TYPE_OPTIONS: Array<{
+  type: AnnualDocType;
+  label: string;
+  labelBm: string;
+}> = [
+  { type: "ea_form", label: "EA Form (C.P.8A)", labelBm: "Borang EA (C.P.8A)" },
+  {
+    type: "kwsp_statement",
+    label: "KWSP / EPF Annual Statement",
+    labelBm: "Penyata Tahunan KWSP",
+  },
+  {
+    type: "insurance_statement",
+    label: "Insurance / Takaful Tax Statement",
+    labelBm: "Penyata Cukai Insurans / Takaful",
+  },
+  {
+    type: "loan_interest_statement",
+    label: "Housing Loan Interest Statement",
+    labelBm: "Penyata Faedah Pinjaman Perumahan",
+  },
+  {
+    type: "form_be_proof",
+    label: "LHDN Form BE Filing Proof",
+    labelBm: "Bukti Penghantaran Borang BE LHDN",
+  },
+  {
+    type: "other_doc",
+    label: "Other Annual Tax Document",
+    labelBm: "Dokumen Cukai Tahunan Lain",
+  },
+];
 import { openFileSafely } from "./ReceiptPreviewModal";
 
 interface AnnualDocManualEntryProps {
@@ -42,11 +80,13 @@ export function AnnualDocManualEntry({
   const fmtInit = (n: number | undefined | null) =>
     n && n > 0 ? String(n) : "";
 
-  const isBe = doc.docType === "form_be_proof";
-  const isEa = doc.docType === "ea_form";
-  const isKwsp = doc.docType === "kwsp_statement";
-  const isInsurance = doc.docType === "insurance_statement";
-  const isLoan = doc.docType === "loan_interest_statement";
+  const [docType, setDocType] = useState<AnnualDocType>(doc.docType);
+  const isBe = docType === "form_be_proof";
+  const isEa = docType === "ea_form";
+  const isKwsp = docType === "kwsp_statement";
+  const isInsurance = docType === "insurance_statement";
+  const isLoan = docType === "loan_interest_statement";
+  const isOtherDoc = docType === "other_doc";
   const [targetYear, setTargetYear] = useState<TaxYear>(
     init?.detectedTaxYear || defaultYear
   );
@@ -112,9 +152,8 @@ export function AnnualDocManualEntry({
   const [donations, setDonations] = useState(initExtra("approved_donations"));
 
   const [saving, setSaving] = useState(false);
-  const isOtherDoc = doc.docType === "other_doc";
   const [addToExisting, setAddToExisting] = useState(
-    doc.docType === "ea_form"
+    docType === "ea_form"
       ? init?.addToExistingProfile ?? hasOtherEaInYear
       : isOtherDoc
       ? Boolean(init?.addToExistingProfile)
@@ -138,9 +177,20 @@ export function AnnualDocManualEntry({
       pushExtra("prs_annuity", "PRS / Annuity", prs);
       pushExtra("approved_donations", "Approved Donations", donations);
 
+      const selectedOption = DOC_TYPE_OPTIONS.find((o) => o.type === docType);
+      const nextLabel = selectedOption
+        ? lang === "bm"
+          ? selectedOption.labelBm
+          : selectedOption.label
+        : doc.label;
+      const updatedDoc: AnnualTaxDoc = {
+        ...doc,
+        docType,
+        label: nextLabel,
+      };
       const extraction: AnnualDocExtraction = {
-        docType: doc.docType,
-        providerName: providerName.trim() || doc.label,
+        docType,
+        providerName: providerName.trim() || nextLabel,
         detectedTaxYear: targetYear,
         annualIncome: numOrZero(annualIncome),
         pcbPaid: numOrZero(pcbPaid),
@@ -178,7 +228,7 @@ export function AnnualDocManualEntry({
         confidence: "high",
       };
 
-      await onApply(extraction, doc, targetYear);
+      await onApply(extraction, updatedDoc, targetYear);
     } finally {
       setSaving(false);
     }
@@ -199,7 +249,7 @@ export function AnnualDocManualEntry({
               : `Manual Entry — ${doc.fileName}`}
           </span>
         </span>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex flex-wrap shrink-0 items-center gap-1.5">
           {doc.fileUrl && (
             <button
               type="button"
@@ -210,6 +260,18 @@ export function AnnualDocManualEntry({
               <ExternalLink className="h-3 w-3" />
             </button>
           )}
+          <select
+            value={docType}
+            onChange={(e) => setDocType(e.target.value as AnnualDocType)}
+            aria-label={lang === "bm" ? "Kategori Dokumen" : "Document Category"}
+            className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-900"
+          >
+            {DOC_TYPE_OPTIONS.map((opt) => (
+              <option key={opt.type} value={opt.type}>
+                {lang === "bm" ? opt.labelBm : opt.label}
+              </option>
+            ))}
+          </select>
           <select
             value={targetYear}
             onChange={(e) => setTargetYear(Number(e.target.value) as TaxYear)}
