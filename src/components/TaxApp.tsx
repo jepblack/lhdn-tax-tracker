@@ -2081,7 +2081,8 @@ export function TaxApp() {
                   if (baseline) {
                     const yrAudit = computeFormBeReconciliation(
                       yr,
-                      profile.annualIncome,
+                      baseline.declaredIncome ||
+                        (yr === profile.taxYear ? profile.annualIncome : 0),
                       expenses,
                       baseline,
                       annualDocs
