@@ -533,6 +533,17 @@ export function TaxApp() {
         ) / 100
       : 0;
 
+    const canAddToExisting =
+      doc.docType === "ea_form"
+        ? Boolean(ext.addToExistingProfile) &&
+          !(
+            eaDocsForYear.length <= 1 &&
+            existingBaseline &&
+            existingBaseline.declaredIncome > 0 &&
+            Math.abs((baseProfile.annualIncome || 0) - existingBaseline.declaredIncome) < 1
+          )
+        : Boolean(ext.addToExistingProfile);
+
     const updatedTargetProfile: TaxProfile = {
       ...baseProfile,
       taxYear: targetYear,
@@ -540,7 +551,7 @@ export function TaxApp() {
         useEaSum && sumEaIncome > 0
           ? sumEaIncome
           : !preservePreDonationIncome && ext.annualIncome > 0
-          ? ext.addToExistingProfile
+          ? canAddToExisting
             ? Math.round(((baseProfile.annualIncome || 0) + ext.annualIncome) * 100) / 100
             : ext.annualIncome
           : baseProfile.annualIncome,
@@ -548,7 +559,7 @@ export function TaxApp() {
         useEaSum && sumEaPcb > 0
           ? sumEaPcb
           : ext.pcbPaid > 0
-          ? ext.addToExistingProfile
+          ? canAddToExisting
             ? Math.round(((baseProfile.pcbPaid || 0) + ext.pcbPaid) * 100) / 100
             : ext.pcbPaid
           : baseProfile.pcbPaid,
@@ -556,7 +567,7 @@ export function TaxApp() {
         useEaSum && sumEaZakat > 0
           ? Math.max(sumEaZakat, baseProfile.zakatPaid || 0)
           : ext.zakatPaid > 0
-          ? ext.addToExistingProfile
+          ? canAddToExisting
             ? Math.round(((baseProfile.zakatPaid || 0) + ext.zakatPaid) * 100) / 100
             : ext.zakatPaid
           : baseProfile.zakatPaid,
@@ -989,6 +1000,25 @@ export function TaxApp() {
         d.docType === "ea_form" &&
         d.extraction
     );
+    if (eaDocs.length === 1) {
+      const be = formBeBaselines[String(profile.taxYear)];
+      const ea = eaDocs[0].extraction;
+      if (
+        be &&
+        be.declaredIncome > 0 &&
+        ea &&
+        ea.annualIncome > 0 &&
+        Math.abs(profile.annualIncome - (be.declaredIncome + ea.annualIncome)) < 1
+      ) {
+        handleUpdateProfile({
+          ...profile,
+          annualIncome: ea.annualIncome,
+          pcbPaid: ea.pcbPaid > 0 ? ea.pcbPaid : profile.pcbPaid,
+          zakatPaid: ea.zakatPaid > 0 ? ea.zakatPaid : profile.zakatPaid,
+        });
+      }
+      return;
+    }
     if (eaDocs.length < 2) return;
     const sumIncome =
       Math.round(
