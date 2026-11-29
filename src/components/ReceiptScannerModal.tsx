@@ -182,6 +182,8 @@ export function ReceiptScannerModal({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const [isScanning, setIsScanning] = useState(false);
+  const scanAbortRef = useRef<AbortController | null>(null);
+  const scanCancelledRef = useRef(false);
   const [scanRetryable, setScanRetryable] = useState(false);
   const [scanProgress, setScanProgress] = useState<number>(0);
   const [scanStatusText, setScanStatusText] = useState<string>(
@@ -927,6 +929,10 @@ export function ReceiptScannerModal({
       }
     });
 
+    scanCancelledRef.current = false;
+    scanAbortRef.current?.abort();
+    const activeController = new AbortController();
+    scanAbortRef.current = activeController;
     setIsScanning(true);
     try {
       if (proofMode === "annual_doc") {
@@ -949,6 +955,7 @@ export function ReceiptScannerModal({
           selectedCategory?.shortName || "Annual Statement",
           targetTaxYear
         );
+        if (scanCancelledRef.current || activeController.signal.aborted) return;
         if (extraction) {
           applyAnnualExtractionToModal(extraction, mappedDocType);
           if (
@@ -1010,19 +1017,19 @@ export function ReceiptScannerModal({
           }
         }
 
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 35000);
+        const timer = setTimeout(() => activeController.abort(), 35000);
         let res: Response;
         try {
           res = await fetch("/api/scan-receipt", {
             method: "POST",
             headers,
             body: formData,
-            signal: controller.signal,
+            signal: activeController.signal,
           });
         } finally {
           clearTimeout(timer);
         }
+        if (scanCancelledRef.current || activeController.signal.aborted) return;
 
         if (res.ok) {
           const data = await res.json();
@@ -1072,8 +1079,10 @@ export function ReceiptScannerModal({
 
       // Step 1b: Client-side PDF fallback (embedded PDF text first, then Page 1 JPEG render for OCR)
       if (!usedCloudAi && isPdf) {
+        if (scanCancelledRef.current || activeController.signal.aborted) return;
         setScanStatusText("Reading PDF text...");
         const browserPdfText = await extractPdfTextInBrowser(file, 3);
+        if (scanCancelledRef.current || activeController.signal.aborted) return;
         if (browserPdfText.length >= 20) {
           const templateMatch = await matchPublicVendorTemplate(browserPdfText);
           const parsedPdf =
@@ -1092,8 +1101,10 @@ export function ReceiptScannerModal({
         }
 
         if (!usedCloudAi) {
+          if (scanCancelledRef.current || activeController.signal.aborted) return;
           setScanStatusText("Rendering scanned PDF page...");
           const renderedJpeg = await renderPdfFirstPageToJpeg(file, 1200);
+          if (scanCancelledRef.current || activeController.signal.aborted) return;
           if (renderedJpeg) {
             fileForOcr = renderedJpeg;
             if (!hadAiOutage) {
@@ -1107,7 +1118,9 @@ export function ReceiptScannerModal({
                   method: "POST",
                   headers,
                   body: retryFd,
+                  signal: activeController.signal,
                 });
+                if (scanCancelledRef.current || activeController.signal.aborted) return;
                 if (retryRes.ok) {
                   const retryData = await retryRes.json();
                   if (!retryData.fallbackToLocalOcr && retryData.eligibility) {
@@ -1141,14 +1154,18 @@ export function ReceiptScannerModal({
               : "AI & PDF reader could not read this file. Click Retry AI or enter the receipt details manually below.")
           );
         } else {
+          if (scanCancelledRef.current || activeController.signal.aborted) return;
           const localResult = await runLocalReceiptOcr(
             fileForOcr,
             targetTaxYear,
             (pct, text) => {
-              setScanProgress(pct);
-              setScanStatusText(text);
+              if (!scanCancelledRef.current) {
+                setScanProgress(pct);
+                setScanStatusText(text);
+              }
             }
           );
+          if (scanCancelledRef.current || activeController.signal.aborted) return;
           applyScanResult(localResult);
           if (hasAiQuota) {
             setScanRetryable(true);
@@ -1169,6 +1186,7 @@ export function ReceiptScannerModal({
         }
       }
     } catch {
+      if (scanCancelledRef.current) return;
       setScanRetryable(true);
       setScanNotice(
         lang === "bm"
@@ -1178,6 +1196,19 @@ export function ReceiptScannerModal({
     } finally {
       setIsScanning(false);
     }
+  }
+
+  function handleStopScanning() {
+    scanCancelledRef.current = true;
+    scanAbortRef.current?.abort();
+    setIsScanning(false);
+    setScanProgress(0);
+    setScanRetryable(Boolean(receiptFile));
+    setScanNotice(
+      lang === "bm"
+        ? "Imbasan dihentikan. Fail masih dilampirkan — isi butiran secara manual di bawah atau klik Cuba Lagi."
+        : "Scanning stopped. File is still attached — enter details manually below or click Retry."
+    );
   }
 
   async function handleSubmit(e: React.FormEvent, overrideEditId?: string) {
@@ -2042,9 +2073,18 @@ export function ReceiptScannerModal({
           {/* Scanning Progress State */}
           {isScanning && (
             <div className="space-y-2 rounded-xl bg-emerald-50 p-3.5 text-xs text-emerald-800">
-              <div className="flex items-center gap-2.5">
-                <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-                <span className="font-medium">{scanStatusText}</span>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-600" />
+                  <span className="truncate font-medium">{scanStatusText}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleStopScanning}
+                  className="shrink-0 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                >
+                  {lang === "bm" ? "Henti" : "Stop"}
+                </button>
               </div>
               {scanProgress > 0 && (
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-emerald-200">

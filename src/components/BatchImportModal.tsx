@@ -71,6 +71,8 @@ export function BatchImportModal({
   onSaveItem,
 }: BatchImportModalProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const batchAbortRef = useRef<AbortController | null>(null);
+  const batchCancelledRef = useRef(false);
   const [items, setItems] = useState<BatchItem[]>([]);
   const [isScanningAll, setIsScanningAll] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
@@ -138,6 +140,10 @@ export function BatchImportModal({
       }));
 
     setItems(newItems);
+    batchCancelledRef.current = false;
+    batchAbortRef.current?.abort();
+    const activeBatchController = new AbortController();
+    batchAbortRef.current = activeBatchController;
     setIsScanningAll(true);
 
     // Get Supabase auth token once for the batch
@@ -149,6 +155,7 @@ export function BatchImportModal({
     }
 
     for (const item of newItems) {
+      if (batchCancelledRef.current || activeBatchController.signal.aborted) break;
       setItems((prev) =>
         prev.map((x) => (x.id === item.id ? { ...x, status: "scanning" } : x))
       );
@@ -168,6 +175,7 @@ export function BatchImportModal({
             method: "POST",
             headers,
             body: fd,
+            signal: activeBatchController.signal,
           });
           if (res.ok) {
             const data = await res.json();
@@ -179,9 +187,11 @@ export function BatchImportModal({
           // fall through to local OCR
         }
 
+        if (batchCancelledRef.current || activeBatchController.signal.aborted) break;
         if (!scanResult) {
           scanResult = await runLocalReceiptOcr(item.file, taxYear);
         }
+        if (batchCancelledRef.current || activeBatchController.signal.aborted) break;
 
         const rawCatId =
           defaultCategoryId || scanResult.suggestedCategoryId || "lifestyle";
@@ -235,6 +245,28 @@ export function BatchImportModal({
       }
     }
 
+    if (batchCancelledRef.current) {
+      setItems((prev) =>
+        prev.map((x) =>
+          x.status === "queued" || x.status === "scanning"
+            ? { ...x, status: "ready", selected: false }
+            : x
+        )
+      );
+    }
+    setIsScanningAll(false);
+  }
+
+  function handleStopBatchScan() {
+    batchCancelledRef.current = true;
+    batchAbortRef.current?.abort();
+    setItems((prev) =>
+      prev.map((x) =>
+        x.status === "queued" || x.status === "scanning"
+          ? { ...x, status: "ready", selected: false }
+          : x
+      )
+    );
     setIsScanningAll(false);
   }
 
@@ -384,6 +416,24 @@ export function BatchImportModal({
               Auto-scans eligibility, merchant, date, amount &amp; LHDN category
             </span>
           </button>
+
+          {isScanningAll && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+              <div className="flex items-center gap-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+                <span className="font-semibold">
+                  Scanning receipts ({items.filter((i) => i.status === "ready").length}/{items.length})...
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleStopBatchScan}
+                className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+              >
+                Stop Scanning
+              </button>
+            </div>
+          )}
 
           {items.length > 0 && (
             <div className="space-y-2.5">
