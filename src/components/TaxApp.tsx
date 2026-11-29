@@ -1280,9 +1280,10 @@ export function TaxApp() {
         baseline
       );
 
-      for (const [catId, declared] of Object.entries(
+      for (const [catId, rawDeclared] of Object.entries(
         baseline.declaredByCategory || {}
       )) {
+        const declared = beAudit?.byCategory[catId]?.declared ?? (rawDeclared || 0);
         const placeholders = yrList.filter(
           (e) => e.categoryId === catId && isFormBePlaceholderExpense(e)
         );

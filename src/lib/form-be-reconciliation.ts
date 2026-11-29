@@ -177,7 +177,11 @@ export function computeFormBeReconciliation(
     const verifiedClaimable = Math.floor(
       Math.min(rawClaimableBeforeParentCap, categoryCap)
     );
-    const declared = round2(baseline.declaredByCategory?.[catId] || 0);
+    const rawDeclared = round2(baseline.declaredByCategory?.[catId] || 0);
+    const declared =
+      rawDeclared > 0
+        ? round2(Math.min(rawDeclared, categoryCap))
+        : 0;
 
     // Compare LHDN-valid claimable proof against what was declared on Form e-BE
     const shortfall =
