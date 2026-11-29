@@ -1630,7 +1630,26 @@ export function ReceiptScannerModal({
             </button>
             <button
               type="button"
-              onClick={() => setProofMode("annual_doc")}
+              onClick={() => {
+                setProofMode("annual_doc");
+                const annualCatIds = [
+                  "epf_life_insurance",
+                  "edu_med_insurance",
+                  "first_home_interest",
+                  "socso",
+                ];
+                if (!annualCatIds.includes(categoryId)) {
+                  const targetAnnualCat =
+                    categories.find((c) => annualCatIds.includes(c.id)) ||
+                    allYearCategories.find((c) => annualCatIds.includes(c.id));
+                  if (targetAnnualCat) {
+                    setCategoryId(targetAnnualCat.id);
+                    setSubCategoryId(
+                      targetAnnualCat.subCategories?.[0]?.id || ""
+                    );
+                  }
+                }
+              }}
               className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
                 proofMode === "annual_doc"
                   ? "bg-white text-indigo-700 shadow-2xs ring-1 ring-indigo-200"
@@ -2515,12 +2534,29 @@ export function ReceiptScannerModal({
                         }}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
                       >
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            [{cat.formBeRef}] {tCategory(cat).name} (
-                            {lang === "bm" ? "Had" : "Cap"} {formatRM(cat.maxLimit)})
-                          </option>
-                        ))}
+                        {(() => {
+                          const annualCatIds = [
+                            "epf_life_insurance",
+                            "edu_med_insurance",
+                            "first_home_interest",
+                            "socso",
+                          ];
+                          const filtered =
+                            proofMode === "annual_doc"
+                              ? categories.filter((c) =>
+                                  annualCatIds.includes(c.id)
+                                )
+                              : categories;
+                          const displayCats =
+                            filtered.length > 0 ? filtered : categories;
+                          return displayCats.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              [{cat.formBeRef}] {tCategory(cat).name} (
+                              {lang === "bm" ? "Had" : "Cap"}{" "}
+                              {formatRM(cat.maxLimit)})
+                            </option>
+                          ));
+                        })()}
                       </select>
                     </div>
 
