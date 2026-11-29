@@ -264,10 +264,14 @@ export function AnnualDocManualEntry({
             value={docType}
             onChange={(e) => setDocType(e.target.value as AnnualDocType)}
             aria-label={lang === "bm" ? "Kategori Dokumen" : "Document Category"}
-            className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-900"
+            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
           >
             {DOC_TYPE_OPTIONS.map((opt) => (
-              <option key={opt.type} value={opt.type}>
+              <option
+                key={opt.type}
+                value={opt.type}
+                className="bg-white text-slate-900"
+              >
                 {lang === "bm" ? opt.labelBm : opt.label}
               </option>
             ))}
@@ -278,7 +282,7 @@ export function AnnualDocManualEntry({
             className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
           >
             {SUPPORTED_TAX_YEARS.map((yr) => (
-              <option key={yr} value={yr}>
+              <option key={yr} value={yr} className="bg-white text-slate-900">
                 YA {yr}
               </option>
             ))}
