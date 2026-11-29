@@ -1003,18 +1003,30 @@ export function TaxApp() {
     if (eaDocs.length === 1) {
       const be = formBeBaselines[String(profile.taxYear)];
       const ea = eaDocs[0].extraction;
-      if (
+      const doubleIncome =
         be &&
         be.declaredIncome > 0 &&
         ea &&
         ea.annualIncome > 0 &&
-        Math.abs(profile.annualIncome - (be.declaredIncome + ea.annualIncome)) < 1
-      ) {
+        Math.abs(profile.annualIncome - (be.declaredIncome + ea.annualIncome)) < 1;
+      const doublePcb =
+        be &&
+        be.declaredPcb > 0 &&
+        ea &&
+        ea.pcbPaid > 0 &&
+        Math.abs(profile.pcbPaid - (be.declaredPcb + ea.pcbPaid)) < 1;
+      const doubleZakat =
+        be &&
+        (be.declaredZakat || 0) > 0 &&
+        ea &&
+        ea.zakatPaid > 0 &&
+        Math.abs(profile.zakatPaid - ((be.declaredZakat || 0) + ea.zakatPaid)) < 1;
+      if (ea && (doubleIncome || doublePcb || doubleZakat)) {
         handleUpdateProfile({
           ...profile,
-          annualIncome: ea.annualIncome,
-          pcbPaid: ea.pcbPaid > 0 ? ea.pcbPaid : profile.pcbPaid,
-          zakatPaid: ea.zakatPaid > 0 ? ea.zakatPaid : profile.zakatPaid,
+          annualIncome: doubleIncome && ea.annualIncome > 0 ? ea.annualIncome : profile.annualIncome,
+          pcbPaid: doublePcb && ea.pcbPaid > 0 ? ea.pcbPaid : profile.pcbPaid,
+          zakatPaid: doubleZakat && ea.zakatPaid > 0 ? ea.zakatPaid : profile.zakatPaid,
         });
       }
       return;
@@ -1050,6 +1062,7 @@ export function TaxApp() {
   }, [
     isLoaded,
     annualDocs,
+    formBeBaselines,
     profile.taxYear,
     profile.annualIncome,
     profile.pcbPaid,
