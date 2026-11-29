@@ -1320,9 +1320,10 @@ export function ReceiptsTab({
             </div>
           )}
 
-          {/* Extracted Annual Doc Figures Confirmation Card */}
-          {pendingExtraction && (
-            <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 text-xs">
+          {/* Extracted Annual Doc Figures Confirmation Card (rendered inline inside the matching slot below) */}
+          {(() => {
+            const pendingExtractionCard = pendingExtraction ? (
+            <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-bold text-emerald-950">
                   <Sparkles className="h-4 w-4 text-emerald-600" />
@@ -1543,8 +1544,8 @@ export function ReceiptsTab({
                 </button>
               </div>
             </div>
-          )}
-          {ANNUAL_DOC_SLOTS.filter((slot) => {
+          ) : null;
+          return ANNUAL_DOC_SLOTS.filter((slot) => {
             const matchedDocs = annualDocs.filter(
               (d) => d.taxYear === taxYear && d.docType === slot.type
             );
@@ -1815,9 +1816,12 @@ export function ReceiptsTab({
                     })}
                   </div>
                 )}
+                {pendingExtraction?.doc.docType === slot.type &&
+                  pendingExtractionCard}
               </div>
             );
-          })}
+          });
+          })()}
         </div>
       )}
 
