@@ -77,6 +77,8 @@ import {
   UserPersonalization,
 } from "@/lib/personalization";
 import {
+  computeFormBeReconciliation,
+  getDeclaredZakatFromBaseline,
   isFormBePlaceholderExpense,
   isVerifiedAuditExpense,
 } from "@/lib/form-be-reconciliation";
@@ -533,6 +535,19 @@ export function TaxApp() {
         ) / 100
       : 0;
 
+    const beLockedIncome =
+      !isFormBeImport && existingBaseline && existingBaseline.declaredIncome > 0
+        ? existingBaseline.declaredIncome
+        : 0;
+    const beLockedPcb =
+      !isFormBeImport && existingBaseline && existingBaseline.declaredPcb > 0
+        ? existingBaseline.declaredPcb
+        : 0;
+    const beLockedZakat =
+      !isFormBeImport && existingBaseline
+        ? getDeclaredZakatFromBaseline(existingBaseline)
+        : 0;
+
     const canAddToExisting =
       doc.docType === "ea_form"
         ? Boolean(ext.addToExistingProfile) &&
@@ -548,7 +563,9 @@ export function TaxApp() {
       ...baseProfile,
       taxYear: targetYear,
       annualIncome:
-        useEaSum && sumEaIncome > 0
+        beLockedIncome > 0
+          ? beLockedIncome
+          : useEaSum && sumEaIncome > 0
           ? sumEaIncome
           : !preservePreDonationIncome && ext.annualIncome > 0
           ? canAddToExisting
@@ -556,7 +573,9 @@ export function TaxApp() {
             : ext.annualIncome
           : baseProfile.annualIncome,
       pcbPaid:
-        useEaSum && sumEaPcb > 0
+        beLockedPcb > 0
+          ? beLockedPcb
+          : useEaSum && sumEaPcb > 0
           ? sumEaPcb
           : ext.pcbPaid > 0
           ? canAddToExisting
@@ -564,7 +583,9 @@ export function TaxApp() {
             : ext.pcbPaid
           : baseProfile.pcbPaid,
       zakatPaid:
-        useEaSum && sumEaZakat > 0
+        beLockedZakat > 0
+          ? beLockedZakat
+          : useEaSum && sumEaZakat > 0
           ? Math.max(sumEaZakat, baseProfile.zakatPaid || 0)
           : ext.zakatPaid > 0
           ? canAddToExisting
@@ -990,47 +1011,40 @@ export function TaxApp() {
     setIsLoaded(true);
   }
 
-  // Reconcile profile Income / PCB / Zakat if 2+ EA Forms are saved for the active YA
-  // but the profile is still stuck on a single EA Form's figures from an earlier overwrite.
+  // Reconcile profile Income / PCB / Zakat:
+  // 1) When a Form e-BE baseline exists for the active YA, Form e-BE is the ultimate source of truth
+  //    (prevents EA Forms or Zakat statements from double-counting or overwriting the official e-BE baseline).
+  // 2) Otherwise, when 2+ EA Forms are saved for the active YA, sum their figures if the profile is stuck on a single EA.
   useEffect(() => {
     if (!isLoaded) return;
+    const be = formBeBaselines[String(profile.taxYear)];
+    if (be) {
+      const beZakat = getDeclaredZakatFromBaseline(be);
+      const wantIncome =
+        be.declaredIncome > 0 ? be.declaredIncome : profile.annualIncome;
+      const wantPcb = be.declaredPcb > 0 ? be.declaredPcb : profile.pcbPaid;
+      const wantZakat = beZakat > 0 ? beZakat : profile.zakatPaid;
+      if (
+        Math.abs(profile.annualIncome - wantIncome) > 0.01 ||
+        Math.abs(profile.pcbPaid - wantPcb) > 0.01 ||
+        Math.abs(profile.zakatPaid - wantZakat) > 0.01
+      ) {
+        handleUpdateProfile({
+          ...profile,
+          annualIncome: wantIncome,
+          pcbPaid: wantPcb,
+          zakatPaid: wantZakat,
+        });
+      }
+      return;
+    }
+
     const eaDocs = annualDocs.filter(
       (d) =>
         d.taxYear === profile.taxYear &&
         d.docType === "ea_form" &&
         d.extraction
     );
-    if (eaDocs.length === 1) {
-      const be = formBeBaselines[String(profile.taxYear)];
-      const ea = eaDocs[0].extraction;
-      const doubleIncome =
-        be &&
-        be.declaredIncome > 0 &&
-        ea &&
-        ea.annualIncome > 0 &&
-        Math.abs(profile.annualIncome - (be.declaredIncome + ea.annualIncome)) < 1;
-      const doublePcb =
-        be &&
-        be.declaredPcb > 0 &&
-        ea &&
-        ea.pcbPaid > 0 &&
-        Math.abs(profile.pcbPaid - (be.declaredPcb + ea.pcbPaid)) < 1;
-      const doubleZakat =
-        be &&
-        (be.declaredZakat || 0) > 0 &&
-        ea &&
-        ea.zakatPaid > 0 &&
-        Math.abs(profile.zakatPaid - ((be.declaredZakat || 0) + ea.zakatPaid)) < 1;
-      if (ea && (doubleIncome || doublePcb || doubleZakat)) {
-        handleUpdateProfile({
-          ...profile,
-          annualIncome: doubleIncome && ea.annualIncome > 0 ? ea.annualIncome : profile.annualIncome,
-          pcbPaid: doublePcb && ea.pcbPaid > 0 ? ea.pcbPaid : profile.pcbPaid,
-          zakatPaid: doubleZakat && ea.zakatPaid > 0 ? ea.zakatPaid : profile.zakatPaid,
-        });
-      }
-      return;
-    }
     if (eaDocs.length < 2) return;
     const sumIncome =
       Math.round(
@@ -1259,6 +1273,12 @@ export function TaxApp() {
       const deletedIds = new Set<string>();
       const updatedMap = new Map<string, TaxExpense>();
       const yrList = expensesRef.current.filter((e) => e.taxYear === taxYear);
+      const beAudit = computeFormBeReconciliation(
+        taxYear,
+        baseline.declaredIncome || profile.annualIncome,
+        yrList,
+        baseline
+      );
 
       for (const [catId, declared] of Object.entries(
         baseline.declaredByCategory || {}
@@ -1267,14 +1287,19 @@ export function TaxApp() {
           (e) => e.categoryId === catId && isFormBePlaceholderExpense(e)
         );
         if (placeholders.length === 0) continue;
-        const verifiedSum = yrList
-          .filter((e) => e.categoryId === catId && isVerifiedAuditExpense(e))
-          .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        const verifiedClaimable =
+          beAudit?.byCategory[catId]?.verifiedClaimable ??
+          yrList
+            .filter((e) => e.categoryId === catId && isVerifiedAuditExpense(e))
+            .reduce((s, e) => s + (Number(e.amount) || 0), 0);
         const placeholderSum = placeholders.reduce(
           (s, e) => s + (Number(e.amount) || 0),
           0
         );
-        const maxAllowed = Math.max(0, Math.round((declared - verifiedSum) * 100) / 100);
+        const maxAllowed = Math.max(
+          0,
+          Math.round((declared - verifiedClaimable) * 100) / 100
+        );
         let toTrim = Math.round((placeholderSum - maxAllowed) * 100) / 100;
         if (toTrim <= 0.01) continue;
 
@@ -1310,8 +1335,13 @@ export function TaxApp() {
   }, [isLoaded, taxYear, userId, formBeBaselines]);
 
   const summary = useMemo(
-    () => calculateTaxSummary(profile, expenses),
-    [profile, expenses]
+    () =>
+      calculateTaxSummary(
+        profile,
+        expenses,
+        formBeBaselines[String(profile.taxYear)] || null
+      ),
+    [profile, expenses, formBeBaselines]
   );
 
   const yearExpenses = useMemo(
@@ -1415,15 +1445,19 @@ export function TaxApp() {
       const baselineForYr = formBeBaselines[String(saved.taxYear)];
       const declaredInCat =
         baselineForYr?.declaredByCategory?.[saved.categoryId] || 0;
-      const otherVerifiedInCat = expensesRef.current
-        .filter(
-          (e) =>
-            e.id !== saved.id &&
-            e.taxYear === saved.taxYear &&
-            e.categoryId === saved.categoryId &&
-            isVerifiedAuditExpense(e)
-        )
-        .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const candidateList = isEdit
+        ? expensesRef.current.map((e) => (e.id === saved.id ? saved : e))
+        : [saved, ...expensesRef.current];
+      const auditForYr = baselineForYr
+        ? computeFormBeReconciliation(
+            saved.taxYear,
+            baselineForYr.declaredIncome || profile.annualIncome,
+            candidateList,
+            baselineForYr
+          )
+        : null;
+      const verifiedClaimableInCat =
+        auditForYr?.byCategory[saved.categoryId]?.verifiedClaimable ?? 0;
       const currentPlaceholderTotal = matching.reduce(
         (s, e) => s + (Number(e.amount) || 0),
         0
@@ -1436,10 +1470,10 @@ export function TaxApp() {
       let remaining =
         declaredInCat > 0
           ? Math.max(
-              deltaVerified,
+              0,
               Math.round(
                 (currentPlaceholderTotal -
-                  Math.max(0, declaredInCat - (otherVerifiedInCat + saved.amount))) *
+                  Math.max(0, declaredInCat - verifiedClaimableInCat)) *
                   100
               ) / 100
             )
@@ -2325,14 +2359,21 @@ export function TaxApp() {
                   onApplyAnnualDocExtraction={handleApplyAnnualDocExtraction}
                   onUpdateAnnualDocStatus={handleUpdateAnnualDocStatus}
                   onDeleteAnnualDoc={handleDeleteAnnualDoc}
-                  onOpenBatchImport={() => setBatchOpen(true)}
+                  onOpenBatchImport={(catId) => {
+                    setBatchDefaultCategoryId(
+                      typeof catId === "string" ? catId : undefined
+                    );
+                    setBatchOpen(true);
+                  }}
                   onOpenMyInvoisQr={() =>
                     openScanner(undefined, undefined, "qr", null)
                   }
                   onOpenUpgrade={openUpgradeModal}
                   onEdit={openEditExpense}
                   onDelete={handleDeleteExpense}
-                  onAddNew={() => openScanner()}
+                  onAddNew={(catId) =>
+                    openScanner(typeof catId === "string" ? catId : undefined)
+                  }
                 />
               )}
 
@@ -2522,6 +2563,7 @@ export function TaxApp() {
         editingExpense={editingExpense}
         categorySummaries={summary.categorySummaries}
         existingExpenses={expenses}
+        formBeBaselines={formBeBaselines}
         onClose={() => {
           setScannerOpen(false);
           setEditingExpense(null);
@@ -2574,6 +2616,7 @@ export function TaxApp() {
         initialFiles={batchInitialFiles}
         defaultCategoryId={batchDefaultCategoryId}
         defaultSubCategoryId={batchDefaultSubCategoryId}
+        formBeBaseline={formBeBaselines[String(taxYear)] || null}
         onClose={() => {
           setBatchOpen(false);
           setBatchInitialFiles(null);
@@ -2604,6 +2647,7 @@ export function TaxApp() {
         profile={profile}
         summary={summary}
         expenses={expenses}
+        annualDocs={annualDocs}
         formBeBaseline={formBeBaselines[String(taxYear)] || null}
         onSyncProfileToFormBe={async () => {
           const b = formBeBaselines[String(taxYear)];

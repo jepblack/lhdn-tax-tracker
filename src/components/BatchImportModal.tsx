@@ -24,6 +24,7 @@ import {
 } from "@/lib/receipt-archiver";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
+  FormBeBaseline,
   LhdnReceiptMetadata,
   ReceiptScanResult,
   TaxExpense,
@@ -51,6 +52,7 @@ interface BatchImportModalProps {
   initialFiles?: File[] | null;
   defaultCategoryId?: string;
   defaultSubCategoryId?: string;
+  formBeBaseline?: FormBeBaseline | null;
   onClose: () => void;
   onSaveItem: (
     expense: Omit<TaxExpense, "id" | "createdAt">,
@@ -64,6 +66,7 @@ export function BatchImportModal({
   initialFiles,
   defaultCategoryId,
   defaultSubCategoryId,
+  formBeBaseline,
   onClose,
   onSaveItem,
 }: BatchImportModalProps) {
@@ -97,7 +100,16 @@ export function BatchImportModal({
 
   if (!isOpen) return null;
 
-  const categories = getReliefCategories(taxYear);
+  const allCategories = getReliefCategories(taxYear);
+  const declaredCatIds = formBeBaseline
+    ? Object.entries(formBeBaseline.declaredByCategory || {})
+        .filter(([, amt]) => amt > 0)
+        .map(([id]) => id)
+    : [];
+  const categories =
+    declaredCatIds.length > 0
+      ? allCategories.filter((c) => declaredCatIds.includes(c.id))
+      : allCategories;
 
   async function handleFilesChosen(fileList: FileList | File[] | null) {
     if (!fileList || fileList.length === 0) return;
@@ -171,7 +183,14 @@ export function BatchImportModal({
           scanResult = await runLocalReceiptOcr(item.file, taxYear);
         }
 
-        const catId = defaultCategoryId || scanResult.suggestedCategoryId || "lifestyle";
+        const rawCatId =
+          defaultCategoryId || scanResult.suggestedCategoryId || "lifestyle";
+        const catId =
+          declaredCatIds.length > 0 && !declaredCatIds.includes(rawCatId)
+            ? defaultCategoryId && declaredCatIds.includes(defaultCategoryId)
+              ? defaultCategoryId
+              : declaredCatIds[0]
+            : rawCatId;
         const matchedCat = categories.find((c) => c.id === catId);
         const subId =
           (defaultCategoryId ? defaultSubCategoryId : undefined) ||

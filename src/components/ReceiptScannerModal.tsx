@@ -62,6 +62,7 @@ import {
   ArchiveCategory,
   CategorySummary,
   ExpenseClaimType,
+  FormBeBaseline,
   LhdnReceiptMetadata,
   ReceiptScanResult,
   TaxExpense,
@@ -84,6 +85,7 @@ interface ReceiptScannerModalProps {
   editingExpense?: TaxExpense | null;
   categorySummaries: CategorySummary[];
   existingExpenses: TaxExpense[];
+  formBeBaselines?: Record<string, FormBeBaseline>;
   onClose: () => void;
   onAiScanCompleted: () => Promise<void>;
   onOpenUpgrade: (reason?: string) => void;
@@ -125,6 +127,7 @@ export function ReceiptScannerModal({
   editingExpense,
   categorySummaries,
   existingExpenses,
+  formBeBaselines,
   onClose,
   onAiScanCompleted,
   onOpenUpgrade,
@@ -138,7 +141,17 @@ export function ReceiptScannerModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [targetTaxYear, setTargetTaxYear] = useState<TaxYear>(taxYear);
-  const categories = getReliefCategories(targetTaxYear);
+  const activeBeBaseline = formBeBaselines?.[String(targetTaxYear)] || null;
+  const declaredCatIds = activeBeBaseline
+    ? Object.entries(activeBeBaseline.declaredByCategory || {})
+        .filter(([, amt]) => amt > 0)
+        .map(([id]) => id)
+    : [];
+  const allYearCategories = getReliefCategories(targetTaxYear);
+  const categories =
+    declaredCatIds.length > 0
+      ? allYearCategories.filter((c) => declaredCatIds.includes(c.id))
+      : allYearCategories;
 
   const [categoryId, setCategoryId] = useState(
     initialCategoryId || "lifestyle"
@@ -266,7 +279,17 @@ export function ReceiptScannerModal({
       } else {
         setTargetTaxYear(taxYear);
         const cats = getReliefCategories(taxYear);
-        const catId = initialCategoryId || "lifestyle";
+        const beForYr = formBeBaselines?.[String(taxYear)] || null;
+        const declaredForYr = beForYr
+          ? Object.entries(beForYr.declaredByCategory || {})
+              .filter(([, amt]) => amt > 0)
+              .map(([id]) => id)
+          : [];
+        const rawInitCat = initialCategoryId || "lifestyle";
+        const catId =
+          declaredForYr.length > 0 && !declaredForYr.includes(rawInitCat)
+            ? declaredForYr[0]
+            : rawInitCat;
         setCategoryId(catId);
         const cat = cats.find((c) => c.id === catId);
         setSubCategoryId(
@@ -757,9 +780,16 @@ export function ReceiptScannerModal({
       }
       const hasUsefulRead = Boolean(result.merchant?.trim()) || bestAmount > 0;
       if (isGeneralScanMode && hasUsefulRead && result.suggestedCategoryId) {
-        setCategoryId(result.suggestedCategoryId);
+        const nextCatId =
+          declaredCatIds.length > 0 &&
+          !declaredCatIds.includes(result.suggestedCategoryId)
+            ? declaredCatIds.includes(categoryId)
+              ? categoryId
+              : declaredCatIds[0]
+            : result.suggestedCategoryId;
+        setCategoryId(nextCatId);
         const matchedCat = getReliefCategories(targetTaxYear).find(
-          (c) => c.id === result.suggestedCategoryId
+          (c) => c.id === nextCatId
         );
         setSubCategoryId(
           result.suggestedSubCategoryId ||

@@ -1,5 +1,35 @@
 import { getReliefCategories } from "./lhdn-rules";
-import { FormBeBaseline, TaxExpense, TaxYear } from "./types";
+import { AnnualTaxDoc, FormBeBaseline, TaxExpense, TaxYear } from "./types";
+
+export function getDeclaredZakatFromBaseline(
+  baseline: FormBeBaseline | null | undefined
+): number {
+  if (!baseline) return 0;
+  if ((baseline.declaredZakat || 0) > 0) return round2(baseline.declaredZakat!);
+  if ((baseline.declaredTaxRebate || 0) > 0) {
+    const smallRebate =
+      (baseline.declaredChargeableIncome || 999999) <= 35000 ? 400 : 0;
+    return Math.max(0, round2((baseline.declaredTaxRebate || 0) - smallRebate));
+  }
+  return 0;
+}
+
+export interface FormBeStatutoryProof {
+  declaredIncome: number;
+  verifiedIncome: number;
+  incomeShortfall: number;
+  incomeSurplus: number;
+  declaredPcb: number;
+  verifiedPcb: number;
+  pcbShortfall: number;
+  pcbSurplus: number;
+  eaDocCount: number;
+  declaredZakat: number;
+  verifiedZakat: number;
+  zakatShortfall: number;
+  zakatSurplus: number;
+  zakatDocCount: number;
+}
 
 export type FormBeCategoryAuditStatus =
   | "verified"
@@ -34,6 +64,7 @@ export interface FormBeAuditSummary {
   totalShortfall: number;
   totalUnclaimedExtra: number;
   isAuditReady: boolean;
+  statutoryProof?: FormBeStatutoryProof;
 }
 
 function round2(n: number): number {
@@ -65,7 +96,8 @@ export function computeFormBeReconciliation(
   taxYear: TaxYear,
   annualIncome: number,
   allExpenses: TaxExpense[],
-  baseline: FormBeBaseline | null | undefined
+  baseline: FormBeBaseline | null | undefined,
+  annualDocs?: AnnualTaxDoc[]
 ): FormBeAuditSummary | null {
   if (!baseline) return null;
 
@@ -208,6 +240,72 @@ export function computeFormBeReconciliation(
     activeRows.reduce((s, r) => s + r.unclaimedExtra, 0)
   );
 
+  let statutoryProof: FormBeStatutoryProof | undefined;
+  if (annualDocs) {
+    const eaDocs = annualDocs.filter(
+      (d) => d.taxYear === taxYear && d.docType === "ea_form" && d.extraction
+    );
+    const verifiedIncome = round2(
+      eaDocs.reduce((s, d) => s + (d.extraction?.annualIncome || 0), 0)
+    );
+    const verifiedPcb = round2(
+      eaDocs.reduce((s, d) => s + (d.extraction?.pcbPaid || 0), 0)
+    );
+    const eaZakat = round2(
+      eaDocs.reduce((s, d) => s + (d.extraction?.zakatPaid || 0), 0)
+    );
+    const otherZakatDocs = annualDocs.filter(
+      (d) =>
+        d.taxYear === taxYear &&
+        d.docType === "other_doc" &&
+        (d.extraction?.zakatPaid || 0) > 0
+    );
+    const sumOtherZakat = round2(
+      otherZakatDocs.reduce((s, d) => s + (d.extraction?.zakatPaid || 0), 0)
+    );
+    const allOtherAdditive =
+      otherZakatDocs.length > 0 &&
+      otherZakatDocs.every((d) => Boolean(d.extraction?.addToExistingProfile)) &&
+      sumOtherZakat < eaZakat;
+    const verifiedZakat =
+      otherZakatDocs.length === 0
+        ? eaZakat
+        : allOtherAdditive
+        ? round2(eaZakat + sumOtherZakat)
+        : Math.max(eaZakat, sumOtherZakat);
+
+    const declaredIncome = round2(baseline.declaredIncome || 0);
+    const declaredPcb = round2(baseline.declaredPcb || 0);
+    const declaredZakat = getDeclaredZakatFromBaseline(baseline);
+
+    statutoryProof = {
+      declaredIncome,
+      verifiedIncome,
+      incomeShortfall:
+        declaredIncome > 0 ? Math.max(0, round2(declaredIncome - verifiedIncome)) : 0,
+      incomeSurplus:
+        verifiedIncome > declaredIncome + 0.01
+          ? round2(verifiedIncome - declaredIncome)
+          : 0,
+      declaredPcb,
+      verifiedPcb,
+      pcbShortfall:
+        declaredPcb > 0 ? Math.max(0, round2(declaredPcb - verifiedPcb)) : 0,
+      pcbSurplus:
+        verifiedPcb > declaredPcb + 0.01 ? round2(verifiedPcb - declaredPcb) : 0,
+      eaDocCount: eaDocs.length,
+      declaredZakat,
+      verifiedZakat,
+      zakatShortfall:
+        declaredZakat > 0 ? Math.max(0, round2(declaredZakat - verifiedZakat)) : 0,
+      zakatSurplus:
+        verifiedZakat > declaredZakat + 0.01
+          ? round2(verifiedZakat - declaredZakat)
+          : 0,
+      zakatDocCount: otherZakatDocs.length,
+    };
+  }
+
   return {
     rows: activeRows,
     byCategory,
@@ -219,5 +317,6 @@ export function computeFormBeReconciliation(
     totalShortfall,
     totalUnclaimedExtra,
     isAuditReady: totalShortfall <= 0.01,
+    statutoryProof,
   };
 }

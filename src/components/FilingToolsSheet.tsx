@@ -19,6 +19,7 @@ import { computeFormBeReconciliation } from "@/lib/form-be-reconciliation";
 import { useLanguage } from "@/lib/language-context";
 import { getReliefCategories, getStatusReliefAmounts } from "@/lib/lhdn-rules";
 import {
+  AnnualTaxDoc,
   FormBeBaseline,
   TaxCalculationResult,
   TaxExpense,
@@ -37,6 +38,7 @@ interface FilingToolsSheetProps {
   profile: TaxProfile;
   summary: TaxCalculationResult;
   expenses: TaxExpense[];
+  annualDocs?: AnnualTaxDoc[];
   formBeBaseline?: FormBeBaseline | null;
   onClearFormBeBaseline?: () => void;
   onSyncProfileToFormBe?: () => Promise<void>;
@@ -153,6 +155,7 @@ export function FilingToolsSheet({
   profile,
   summary,
   expenses,
+  annualDocs,
   formBeBaseline,
   onClearFormBeBaseline,
   onSyncProfileToFormBe,
@@ -421,7 +424,8 @@ export function FilingToolsSheet({
                   profile.taxYear,
                   profile.annualIncome,
                   yearExpenses,
-                  formBeBaseline
+                  formBeBaseline,
+                  annualDocs
                 );
                 if (!beAudit) return null;
                 const cats = getReliefCategories(profile.taxYear);
@@ -760,6 +764,102 @@ export function FilingToolsSheet({
                     })() : null}
 
                     <div className="space-y-1.5">
+                      {beAudit.statutoryProof &&
+                        (beAudit.statutoryProof.declaredIncome > 0 ||
+                          beAudit.statutoryProof.declaredPcb > 0) && (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                  EA
+                                </span>
+                                <span className="truncate font-semibold text-slate-900">
+                                  {lang === "bm"
+                                    ? "Pendapatan & PCB (Borang EA)"
+                                    : "Employment Income & PCB (EA Form)"}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-[10px] text-slate-500">
+                                {lang === "bm" ? "Borang BE" : "Form BE"}:{" "}
+                                {formatRM(beAudit.statutoryProof.declaredIncome, true)} (PCB{" "}
+                                {formatRM(beAudit.statutoryProof.declaredPcb, true)}) •{" "}
+                                {lang === "bm" ? "Bukti EA" : "EA Proof"}:{" "}
+                                {formatRM(beAudit.statutoryProof.verifiedIncome, true)} (PCB{" "}
+                                {formatRM(beAudit.statutoryProof.verifiedPcb, true)})
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                              {beAudit.statutoryProof.incomeShortfall <= 0.01 &&
+                              beAudit.statutoryProof.pcbShortfall <= 0.01 ? (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  <CheckCircle2 className="h-3 w-3" />{" "}
+                                  {lang === "bm" ? "Disahkan" : "Verified"}
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  {lang === "bm" ? "Kurang" : "Short"}{" "}
+                                  {formatRM(
+                                    beAudit.statutoryProof.incomeShortfall > 0.01
+                                      ? beAudit.statutoryProof.incomeShortfall
+                                      : beAudit.statutoryProof.pcbShortfall,
+                                    true
+                                  )}
+                                </span>
+                              )}
+                              {beAudit.statutoryProof.incomeSurplus > 0.01 && (
+                                <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  +{formatRM(beAudit.statutoryProof.incomeSurplus, true)}{" "}
+                                  {lang === "bm" ? "lebihan" : "surplus"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                      {beAudit.statutoryProof &&
+                        (beAudit.statutoryProof.declaredZakat > 0 ||
+                          beAudit.statutoryProof.verifiedZakat > 0) && (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="rounded bg-emerald-800 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                  ZKT
+                                </span>
+                                <span className="truncate font-semibold text-slate-900">
+                                  {lang === "bm"
+                                    ? "Rebat Zakat / Fitrah"
+                                    : "Zakat / Fitrah Rebate"}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-[10px] text-slate-500">
+                                {lang === "bm" ? "Borang BE" : "Form BE"}:{" "}
+                                {formatRM(beAudit.statutoryProof.declaredZakat, true)} •{" "}
+                                {lang === "bm" ? "Bukti Sah" : "Valid Proof"}:{" "}
+                                {formatRM(beAudit.statutoryProof.verifiedZakat, true)}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                              {beAudit.statutoryProof.zakatShortfall <= 0.01 ? (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  <CheckCircle2 className="h-3 w-3" />{" "}
+                                  {lang === "bm" ? "Disahkan" : "Verified"}
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  {lang === "bm" ? "Kurang" : "Short"}{" "}
+                                  {formatRM(beAudit.statutoryProof.zakatShortfall, true)}
+                                </span>
+                              )}
+                              {beAudit.statutoryProof.zakatSurplus > 0.01 && (
+                                <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  +{formatRM(beAudit.statutoryProof.zakatSurplus, true)}{" "}
+                                  {lang === "bm" ? "lebihan / belum tuntut" : "surplus / unclaimed"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
                       {rows.map((r) => {
                         const isShort = r.status === "shortfall";
                         const isExtraOnly = r.status === "unclaimed";

@@ -26,7 +26,10 @@ import {
 import { parseAnnualDocFile } from "@/lib/annual-doc-parser";
 import { exportAuditPackZip } from "@/lib/audit-pack";
 import { formatRM } from "@/lib/calculator";
-import { computeFormBeReconciliation } from "@/lib/form-be-reconciliation";
+import {
+  computeFormBeReconciliation,
+  getDeclaredZakatFromBaseline,
+} from "@/lib/form-be-reconciliation";
 import { getReliefCategories, SUPPORTED_TAX_YEARS } from "@/lib/lhdn-rules";
 import { useLanguage } from "@/lib/language-context";
 import { isProOrFamily } from "@/lib/monetization";
@@ -125,12 +128,12 @@ interface ReceiptsTabProps {
     note?: string | null
   ) => void;
   onDeleteAnnualDoc: (id: string) => void;
-  onOpenBatchImport: () => void;
+  onOpenBatchImport: (categoryId?: string | unknown) => void;
   onOpenMyInvoisQr: () => void;
   onOpenUpgrade: (reason?: string) => void;
   onEdit: (expense: TaxExpense) => void;
   onDelete: (expense: TaxExpense) => Promise<void>;
-  onAddNew: () => void;
+  onAddNew: (categoryId?: string | unknown) => void;
 }
 
 export function ReceiptsTab({
@@ -584,95 +587,299 @@ export function ReceiptsTab({
         </div>
       </div>
 
-      {/* Form e-BE vs Vault Proof Summary */}
+      {/* Form e-BE vs Vault Proof Summary + Guided Backfill Checklist */}
       {(() => {
         const beAudit = computeFormBeReconciliation(
           taxYear,
           profile.annualIncome,
           expenses,
-          formBeBaseline
+          formBeBaseline,
+          annualDocs
         );
         if (!beAudit || !formBeBaseline) return null;
+        const sp = beAudit.statutoryProof;
+        const triggerSlotUpload = (type: AnnualDocType, label: string) => {
+          activeDocSlotRef.current = { type, label };
+          docInputRef.current?.click();
+        };
         return (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-bold text-slate-900">
-                  {lang === "bm"
-                    ? `Semakan Bukti Audit Borang e-BE TT ${taxYear}`
-                    : `YA ${taxYear} Form e-BE vs. Vault Proof`}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold text-white ${
-                    beAudit.isAuditReady ? "bg-emerald-600" : "bg-amber-600"
-                  }`}
-                >
-                  {beAudit.isAuditReady
-                    ? lang === "bm"
-                      ? "Sedia Audit ✓"
-                      : "Audit Ready ✓"
-                    : `${beAudit.verifiedCategoryCount}/${beAudit.declaredCategoryCount} ${
-                        lang === "bm" ? "kategori sah" : "categories backed"
-                      }`}
-                </span>
-                {beAudit.totalUnclaimedExtra > 0 && (
-                  <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                    +{formatRM(beAudit.totalUnclaimedExtra, true)}{" "}
-                    {lang === "bm" ? "belum tuntut" : "unclaimed"}
+          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-slate-900">
+                    {lang === "bm"
+                      ? `Senarai Semak Bukti Borang e-BE TT ${taxYear} (Sumber Utama)`
+                      : `YA ${taxYear} Form e-BE Guided Backfill & Proof Checklist`}
                   </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold text-white ${
+                      beAudit.isAuditReady &&
+                      (!sp || (sp.incomeShortfall <= 0.01 && sp.zakatShortfall <= 0.01))
+                        ? "bg-emerald-600"
+                        : "bg-amber-600"
+                    }`}
+                  >
+                    {beAudit.isAuditReady &&
+                    (!sp || (sp.incomeShortfall <= 0.01 && sp.zakatShortfall <= 0.01))
+                      ? lang === "bm"
+                        ? "Sedia Audit ✓"
+                        : "Audit Ready ✓"
+                      : `${beAudit.verifiedCategoryCount}/${beAudit.declaredCategoryCount} ${
+                          lang === "bm" ? "pelepasan disahkan" : "reliefs backed"
+                        }`}
+                  </span>
+                  {beAudit.totalUnclaimedExtra > 0 && (
+                    <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                      +{formatRM(beAudit.totalUnclaimedExtra, true)}{" "}
+                      {lang === "bm" ? "lebihan / belum tuntut" : "surplus / unclaimed"}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  {lang === "bm" ? "Diisytihar e-BE" : "e-BE Declared"}:{" "}
+                  <strong>{formatRM(beAudit.totalDeclaredExpenseReliefs, true)}</strong> •{" "}
+                  {lang === "bm" ? "Bukti Sah (Had LHDN)" : "Valid Capped Proof"}:{" "}
+                  <strong>{formatRM(beAudit.totalVerifiedClaimable, true)}</strong>
+                  {beAudit.totalVerifiedRaw > beAudit.totalVerifiedClaimable + 0.01 && (
+                    <span className="text-slate-400">
+                      {" "}
+                      ({formatRM(beAudit.totalVerifiedRaw, true)}{" "}
+                      {lang === "bm" ? "jumlah resit" : "raw uploaded"})
+                    </span>
+                  )}
+                  {beAudit.totalShortfall > 0 && (
+                    <>
+                      {" "}
+                      •{" "}
+                      <span className="font-semibold text-amber-700">
+                        {lang === "bm" ? "Kurang" : "Short"}{" "}
+                        {formatRM(beAudit.totalShortfall, true)}
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {beAudit.totalShortfall > 0 && vaultView === "receipts" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFilterMode((prev) => (prev === "missing" ? "all" : "missing"))
+                    }
+                    className="rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-50"
+                  >
+                    {filterMode === "missing"
+                      ? lang === "bm"
+                        ? "Tunjuk Semua"
+                        : "Show All"
+                      : lang === "bm"
+                      ? "Tapis Tiada Resit"
+                      : "Filter Missing"}
+                  </button>
+                )}
+                {onOpenAuditTally && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuditTally}
+                    className="rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-indigo-700 active:scale-95"
+                  >
+                    {lang === "bm" ? "Semak Pengiraan" : "Audit & Tally"}
+                  </button>
                 )}
               </div>
-              <p className="text-[11px] text-slate-600">
-                {lang === "bm" ? "Diisytihar e-BE" : "e-BE Declared"}:{" "}
-                <strong>{formatRM(beAudit.totalDeclaredExpenseReliefs, true)}</strong> •{" "}
-                {lang === "bm" ? "Bukti Sah (Had LHDN)" : "Valid Capped Proof"}:{" "}
-                <strong>{formatRM(beAudit.totalVerifiedClaimable, true)}</strong>
-                {beAudit.totalVerifiedRaw > beAudit.totalVerifiedClaimable + 0.01 && (
-                  <span className="text-slate-400">
-                    {" "}
-                    ({formatRM(beAudit.totalVerifiedRaw, true)}{" "}
-                    {lang === "bm" ? "jumlah resit" : "raw uploaded"})
-                  </span>
-                )}
-                {beAudit.totalShortfall > 0 && (
-                  <>
-                    {" "}
-                    •{" "}
-                    <span className="font-semibold text-amber-700">
-                      {lang === "bm" ? "Kurang" : "Short"}{" "}
-                      {formatRM(beAudit.totalShortfall, true)}
-                    </span>
-                  </>
-                )}
-              </p>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {beAudit.totalShortfall > 0 && vaultView === "receipts" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFilterMode((prev) => (prev === "missing" ? "all" : "missing"))
-                  }
-                  className="rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-50"
-                >
-                  {filterMode === "missing"
-                    ? lang === "bm"
-                      ? "Tunjuk Semua"
-                      : "Show All"
-                    : lang === "bm"
-                    ? "Tapis Tiada Resit"
-                    : "Filter Missing"}
-                </button>
+
+            {/* Direct Actionable Checklist for Declared Items on Form e-BE */}
+            <div className="grid grid-cols-1 gap-1.5 border-t border-indigo-200/70 pt-2.5 sm:grid-cols-2">
+              {sp && (sp.declaredIncome > 0 || sp.declaredPcb > 0) && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 shadow-2xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                        EA
+                      </span>
+                      <span className="truncate font-semibold text-slate-900">
+                        {lang === "bm" ? "Pendapatan & PCB (Borang EA)" : "Income & PCB (EA Form)"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      e-BE: {formatRM(sp.declaredIncome, true)} •{" "}
+                      {lang === "bm" ? "Bukti EA" : "EA Proof"}:{" "}
+                      {formatRM(sp.verifiedIncome, true)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {sp.incomeShortfall <= 0.01 && sp.pcbShortfall <= 0.01 ? (
+                      <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        {lang === "bm" ? "Disahkan ✓" : "Verified ✓"}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        {lang === "bm" ? "Kurang" : "Short"}{" "}
+                        {formatRM(
+                          sp.incomeShortfall > 0.01 ? sp.incomeShortfall : sp.pcbShortfall,
+                          true
+                        )}
+                      </span>
+                    )}
+                    {sp.incomeSurplus > 0.01 && (
+                      <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        +{formatRM(sp.incomeSurplus, true)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerSlotUpload(
+                          "ea_form",
+                          lang === "bm" ? "Borang EA (C.P.8A)" : "EA Form (C.P.8A)"
+                        )
+                      }
+                      className="rounded-lg bg-slate-900 px-2 py-1 text-[10px] font-semibold text-white hover:bg-slate-800"
+                    >
+                      + EA
+                    </button>
+                  </div>
+                </div>
               )}
-              {onOpenAuditTally && (
-                <button
-                  type="button"
-                  onClick={onOpenAuditTally}
-                  className="rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-indigo-700 active:scale-95"
-                >
-                  {lang === "bm" ? "Semak Audit" : "Audit & Tally"}
-                </button>
+
+              {sp && (sp.declaredZakat > 0 || sp.verifiedZakat > 0) && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 shadow-2xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-emerald-800 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                        ZKT
+                      </span>
+                      <span className="truncate font-semibold text-slate-900">
+                        {lang === "bm" ? "Rebat Zakat / Fitrah" : "Zakat / Fitrah Rebate"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      e-BE: {formatRM(sp.declaredZakat, true)} •{" "}
+                      {lang === "bm" ? "Bukti Sah" : "Valid Proof"}:{" "}
+                      {formatRM(sp.verifiedZakat, true)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {sp.zakatShortfall <= 0.01 ? (
+                      <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        {lang === "bm" ? "Disahkan ✓" : "Verified ✓"}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        {lang === "bm" ? "Kurang" : "Short"}{" "}
+                        {formatRM(sp.zakatShortfall, true)}
+                      </span>
+                    )}
+                    {sp.zakatSurplus > 0.01 && (
+                      <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        +{formatRM(sp.zakatSurplus, true)}{" "}
+                        {lang === "bm" ? "lebihan" : "surplus"}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerSlotUpload(
+                          "other_doc",
+                          lang === "bm"
+                            ? "Dokumen Cukai Tahunan Lain"
+                            : "Other Annual Tax Document"
+                        )
+                      }
+                      className="rounded-lg bg-slate-900 px-2 py-1 text-[10px] font-semibold text-white hover:bg-slate-800"
+                    >
+                      + Zakat
+                    </button>
+                  </div>
+                </div>
               )}
+
+              {beAudit.rows.map((r) => {
+                const cat = categories.find((c) => c.id === r.catId);
+                const catLabel = cat ? tCategory(cat).shortName : r.shortName;
+                const isStatementCat =
+                  r.catId === "epf_life_insurance" ||
+                  r.catId === "edu_med_insurance" ||
+                  r.catId === "first_home_interest";
+                return (
+                  <div
+                    key={r.catId}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 shadow-2xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-slate-700 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                          {r.ref}
+                        </span>
+                        <span className="truncate font-semibold text-slate-900">
+                          {catLabel}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        e-BE: {formatRM(r.declared, true)} •{" "}
+                        {lang === "bm" ? "Bukti Sah" : "Valid Proof"}:{" "}
+                        {formatRM(r.verifiedClaimable, true)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                      {r.shortfall > 0.01 ? (
+                        <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          {lang === "bm" ? "Kurang" : "Short"}{" "}
+                          {formatRM(r.shortfall, true)}
+                        </span>
+                      ) : r.declared > 0 ? (
+                        <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          {lang === "bm" ? "Disahkan ✓" : "Verified ✓"}
+                        </span>
+                      ) : null}
+                      {r.unclaimedExtra > 0.01 && (
+                        <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          +{formatRM(r.unclaimedExtra, true)}{" "}
+                          {lang === "bm" ? "belum tuntut" : "unclaimed"}
+                        </span>
+                      )}
+                      {isStatementCat ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerSlotUpload(
+                              r.catId === "first_home_interest"
+                                ? "loan_interest_statement"
+                                : "insurance_statement",
+                              r.catId === "first_home_interest"
+                                ? "Housing Loan Interest Statement"
+                                : "Insurance / Takaful Tax Statement"
+                            )
+                          }
+                          className="rounded-lg bg-slate-900 px-2 py-1 text-[10px] font-semibold text-white hover:bg-slate-800"
+                        >
+                          {lang === "bm" ? "+ Penyata" : "+ Statement"}
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onAddNew(r.catId)}
+                            className="rounded-lg bg-slate-900 px-2 py-1 text-[10px] font-semibold text-white hover:bg-slate-800"
+                          >
+                            {lang === "bm" ? "+ Resit" : "+ Proof"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenBatchImport(r.catId)}
+                            className="rounded-lg border border-slate-300 bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
+                            title={lang === "bm" ? "Muat naik pukal" : "Bulk upload receipts"}
+                          >
+                            {lang === "bm" ? "Pukal" : "Bulk"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         );
@@ -1337,7 +1544,38 @@ export function ReceiptsTab({
               </div>
             </div>
           )}
-          {ANNUAL_DOC_SLOTS.map((slot) => {
+          {ANNUAL_DOC_SLOTS.filter((slot) => {
+            const matchedDocs = annualDocs.filter(
+              (d) => d.taxYear === taxYear && d.docType === slot.type
+            );
+            if (!formBeBaseline || matchedDocs.length > 0 || slot.type === "form_be_proof") {
+              return true;
+            }
+            const dec = formBeBaseline.declaredByCategory || {};
+            if (slot.type === "ea_form") {
+              return (
+                (formBeBaseline.declaredIncome || 0) > 0 ||
+                (formBeBaseline.declaredPcb || 0) > 0
+              );
+            }
+            if (slot.type === "kwsp_statement") {
+              return (dec["epf_life_insurance"] || 0) > 0;
+            }
+            if (slot.type === "insurance_statement") {
+              return (
+                (dec["epf_life_insurance"] || 0) > 0 ||
+                (dec["edu_med_insurance"] || 0) > 0 ||
+                (dec["prs_annuity"] || 0) > 0
+              );
+            }
+            if (slot.type === "loan_interest_statement") {
+              return (dec["first_home_interest"] || 0) > 0;
+            }
+            if (slot.type === "other_doc") {
+              return getDeclaredZakatFromBaseline(formBeBaseline) > 0;
+            }
+            return true;
+          }).map((slot) => {
             const matchedDocs = annualDocs.filter(
               (d) => d.taxYear === taxYear && d.docType === slot.type
             );

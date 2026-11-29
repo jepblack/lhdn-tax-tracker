@@ -104,8 +104,17 @@ export function calculateMaxTaxSavingGoal(profile: TaxProfile): number {
 
 export function calculateTaxSummary(
   profile: TaxProfile,
-  allExpenses: TaxExpense[]
+  allExpenses: TaxExpense[],
+  formBeBaseline?: {
+    declaredTotalReliefs?: number;
+    declaredByCategory?: Record<string, number>;
+  } | null
 ): TaxCalculationResult {
+  const hasBaselineCategories = Boolean(
+    formBeBaseline &&
+      (formBeBaseline.declaredTotalReliefs || 0) > 0 &&
+      Object.values(formBeBaseline.declaredByCategory || {}).some((v) => v > 0)
+  );
   const yearExpenses = allExpenses.filter(
     (e) =>
       e.taxYear === profile.taxYear &&
@@ -172,10 +181,20 @@ export function calculateTaxSummary(
       rawClaimableBeforeParentCap = totalSpent;
     }
 
-    // LHDN Form e-BE truncates (floors) each relief category total to whole Ringgit (no sen, no rounding up)
-    const claimable = Math.floor(
+    // LHDN Form e-BE truncates (floors) each relief category total to whole Ringgit (no sen, no rounding up).
+    // When a Form e-BE baseline exists for this YA, Form e-BE is the ultimate source of truth for what was
+    // claimed on the official assessment (preventing double-counting and treating any extra proof as unclaimed surplus).
+    const rawClaimed = Math.floor(
       Math.min(rawClaimableBeforeParentCap, category.maxLimit)
     );
+    const claimable = hasBaselineCategories
+      ? Math.floor(
+          Math.min(
+            formBeBaseline?.declaredByCategory?.[category.id] || 0,
+            category.maxLimit
+          )
+        )
+      : rawClaimed;
     const remaining = Math.max(0, category.maxLimit - claimable);
     const overflow = Math.max(0, totalSpent - claimable);
 
